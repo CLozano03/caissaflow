@@ -16,11 +16,14 @@ pub struct Limits {
     pub depth: u32,
     /// Wall-clock time after which the search stops.
     pub deadline: Option<Instant>,
+    /// Node count after which the search stops.
+    pub nodes: Option<u64>,
 }
 
 struct Searcher<'a> {
     stop: &'a AtomicBool,
     deadline: Option<Instant>,
+    max_nodes: Option<u64>,
     nodes: u64,
 }
 
@@ -29,7 +32,7 @@ struct Searcher<'a> {
 /// `Move::NONE` when there are no legal moves. Depth 1 always completes, so a
 /// move is returned even if `stop` is already set.
 pub fn search(pos: &mut Position, limits: &Limits, stop: &AtomicBool) -> (Move, i32) {
-    let mut s = Searcher { stop, deadline: limits.deadline, nodes: 0 };
+    let mut s = Searcher { stop, deadline: limits.deadline, max_nodes: limits.nodes, nodes: 0 };
     let start = Instant::now();
     let mut best: (Vec<Move>, i32) = (Vec::new(), 0);
 
@@ -76,7 +79,8 @@ fn captured_value(pos: &Position, m: Move) -> i32 {
 impl Searcher<'_> {
     fn should_stop(&mut self) -> bool {
         self.nodes += 1;
-        if self.nodes.is_multiple_of(2048) && self.deadline.is_some_and(|d| Instant::now() >= d) {
+        let out_of_time = self.nodes.is_multiple_of(2048) && self.deadline.is_some_and(|d| Instant::now() >= d);
+        if out_of_time || self.max_nodes.is_some_and(|n| self.nodes >= n) {
             self.stop.store(true, Ordering::Relaxed);
         }
         self.stop.load(Ordering::Relaxed)

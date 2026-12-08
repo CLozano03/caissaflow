@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 fn best(fen: &str, depth: u32) -> (String, i32) {
     let mut pos = Position::from_fen(fen).unwrap();
-    let (m, score) = search(&mut pos, &Limits { depth, deadline: None }, &AtomicBool::new(false));
+    let (m, score) = search(&mut pos, &Limits { depth, deadline: None, nodes: None }, &AtomicBool::new(false));
     (m.to_string(), score)
 }
 

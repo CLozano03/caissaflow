@@ -1,10 +1,15 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+/// How long a test waits for an expected line before failing instead of hanging.
+const TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Engine {
     child: Child,
     stdin: ChildStdin,
-    out: BufReader<std::process::ChildStdout>,
+    out: Receiver<String>,
 }
 
 impl Engine {
@@ -15,7 +20,9 @@ impl Engine {
             .spawn()
             .unwrap();
         let stdin = child.stdin.take().unwrap();
-        let out = BufReader::new(child.stdout.take().unwrap());
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let (tx, out) = channel();
+        std::thread::spawn(move || stdout.lines().map_while(Result::ok).try_for_each(|l| tx.send(l)));
         Engine { child, stdin, out }
     }
 
@@ -27,10 +34,12 @@ impl Engine {
     fn until(&mut self, prefix: &str) -> Vec<String> {
         let mut lines = Vec::new();
         loop {
-            let mut line = String::new();
-            assert!(self.out.read_line(&mut line).unwrap() > 0, "EOF before {prefix}: {lines:?}");
+            let line = self.out.recv_timeout(TIMEOUT).unwrap_or_else(|e| {
+                let _ = self.child.kill();
+                panic!("no {prefix} ({e}): {lines:?}")
+            });
             let done = line.starts_with(prefix);
-            lines.push(line.trim_end().to_string());
+            lines.push(line);
             if done {
                 return lines;
             }
@@ -106,5 +115,17 @@ fn illegal_move_is_reported_and_keeps_the_position() {
     e.send("go depth 1");
     let lines = e.until("bestmove");
     assert!(lines.iter().any(|l| l == "info string position: illegal move e2e5"), "{lines:?}");
+    e.quit();
+}
+
+#[test]
+fn node_and_mate_limits_end_the_search() {
+    let mut e = Engine::start();
+    e.send("position startpos");
+    e.send("go nodes 20000");
+    e.until("bestmove");
+    e.send("position fen 6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1");
+    e.send("go mate 1");
+    assert_eq!(e.until("bestmove").last().unwrap(), "bestmove a1a8");
     e.quit();
 }

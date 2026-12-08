@@ -22,7 +22,7 @@ so any UCI GUI (Cute Chess, Arena, ...) can load `target/release/caissaflow`
 as an engine. Search: iterative deepening alpha-beta with quiescence; evaluation:
 [PeSTO](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function) tapered
 piece-square tables. Time per move is `remaining/30 + increment/2`;
-`movetime`, `depth`, `infinite` and `stop` are supported.
+`movetime`, `depth`, `nodes`, `mate`, `infinite` and `stop` are supported.
 
 ## Tests
 

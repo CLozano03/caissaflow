@@ -88,7 +88,8 @@ fn parse_position(t: &[&str]) -> Result<Position, String> {
 }
 
 /// Returns the search limits and whether the search is infinite (no time,
-/// movetime or depth given, or `infinite`).
+/// movetime, depth, nodes or mate given, or `infinite`). `mate N` searches
+/// to depth `2N - 1`, enough to find a mate in N.
 fn parse_go(t: &[&str], us: Color) -> (Limits, bool) {
     let num = |key: &str| -> Option<u64> {
         let i = t.iter().position(|&x| x == key)?;
@@ -102,8 +103,9 @@ fn parse_go(t: &[&str], us: Color) -> (Limits, bool) {
             share.min(left.saturating_sub(50)) // keep a safety margin for GUI lag
         })
     });
-    let depth = num("depth").map(|d| d.clamp(1, MAX_PLY as u64) as u32);
-    let infinite = t.contains(&"infinite") || (budget_ms.is_none() && depth.is_none());
+    let depth = num("depth").or_else(|| num("mate").map(|n| 2 * n.max(1) - 1)).map(|d| d.clamp(1, MAX_PLY as u64) as u32);
+    let nodes = num("nodes");
+    let infinite = t.contains(&"infinite") || (budget_ms.is_none() && depth.is_none() && nodes.is_none());
     let deadline = if infinite { None } else { budget_ms.map(|ms| Instant::now() + Duration::from_millis(ms)) };
-    (Limits { depth: depth.unwrap_or(MAX_PLY), deadline }, infinite)
+    (Limits { depth: depth.unwrap_or(MAX_PLY), deadline, nodes }, infinite)
 }
