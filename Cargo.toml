@@ -1,0 +1,8 @@
+[package]
+name = "caissaflow"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Bitboard chess board with legal move generation, adapted from Stockfish"
+
+[dependencies]
