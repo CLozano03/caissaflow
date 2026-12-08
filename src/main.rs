@@ -1,10 +1,14 @@
 use caissaflow::{Position, START_FEN, divide};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage:\n  caissaflow perft <depth> [fen]\n  caissaflow show [fen]";
+const USAGE: &str = "usage:\n  caissaflow                    UCI engine (reads commands from stdin)\n  caissaflow perft <depth> [fen]\n  caissaflow show [fen]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        caissaflow::uci::run();
+        return ExitCode::SUCCESS;
+    }
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

@@ -9,6 +9,7 @@ pub mod movegen;
 pub mod position;
 pub mod search;
 pub mod types;
+pub mod uci;
 
 pub use bitboard::Bitboard;
 pub use eval::evaluate;

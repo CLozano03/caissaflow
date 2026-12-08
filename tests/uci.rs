@@ -1,0 +1,110 @@
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+
+struct Engine {
+    child: Child,
+    stdin: ChildStdin,
+    out: BufReader<std::process::ChildStdout>,
+}
+
+impl Engine {
+    fn start() -> Engine {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_caissaflow"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let out = BufReader::new(child.stdout.take().unwrap());
+        Engine { child, stdin, out }
+    }
+
+    fn send(&mut self, cmd: &str) {
+        writeln!(self.stdin, "{cmd}").unwrap();
+    }
+
+    /// Reads lines until one starts with `prefix`; returns every line read.
+    fn until(&mut self, prefix: &str) -> Vec<String> {
+        let mut lines = Vec::new();
+        loop {
+            let mut line = String::new();
+            assert!(self.out.read_line(&mut line).unwrap() > 0, "EOF before {prefix}: {lines:?}");
+            let done = line.starts_with(prefix);
+            lines.push(line.trim_end().to_string());
+            if done {
+                return lines;
+            }
+        }
+    }
+
+    fn quit(mut self) {
+        self.send("quit");
+        assert!(self.child.wait().unwrap().success());
+    }
+}
+
+#[test]
+fn handshake_and_depth_limited_search() {
+    let mut e = Engine::start();
+    e.send("uci");
+    let lines = e.until("uciok");
+    assert!(lines.iter().any(|l| l.starts_with("id name CaissaFlow")));
+    e.send("isready");
+    e.until("readyok");
+
+    // Black to move after 1.e4; only black moves are legal answers.
+    e.send("position startpos moves e2e4");
+    e.send("go depth 3");
+    let lines = e.until("bestmove");
+    assert!(lines.iter().any(|l| l.starts_with("info depth 3 ")), "{lines:?}");
+    let best = lines.last().unwrap().strip_prefix("bestmove ").unwrap().to_string();
+    assert!(best.as_bytes()[1] == b'7' || best.as_bytes()[1] == b'8', "{best}");
+    e.quit();
+}
+
+#[test]
+fn position_fen_finds_the_mate() {
+    let mut e = Engine::start();
+    e.send("position fen 6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1");
+    e.send("go movetime 200");
+    let lines = e.until("bestmove");
+    assert_eq!(lines.last().unwrap(), "bestmove a1a8");
+    assert!(lines.iter().any(|l| l.contains("score mate 1")), "{lines:?}");
+    e.quit();
+}
+
+#[test]
+fn stop_ends_an_infinite_search() {
+    let mut e = Engine::start();
+    e.send("position startpos");
+    e.send("go infinite");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    e.send("isready");
+    e.until("readyok"); // answered while searching
+    e.send("stop");
+    let lines = e.until("bestmove");
+    assert_ne!(lines.last().unwrap(), "bestmove 0000");
+    e.quit();
+}
+
+#[test]
+fn clock_search_returns_in_time() {
+    let mut e = Engine::start();
+    e.send("position startpos");
+    let start = std::time::Instant::now();
+    e.send("go wtime 3000 btime 3000 winc 0 binc 0");
+    e.until("bestmove");
+    // 3000 / 30 = 100 ms budget, with slack for slow CI.
+    assert!(start.elapsed().as_millis() < 1000, "{:?}", start.elapsed());
+    e.quit();
+}
+
+#[test]
+fn illegal_move_is_reported_and_keeps_the_position() {
+    let mut e = Engine::start();
+    e.send("position startpos moves e2e5");
+    e.send("go depth 1");
+    let lines = e.until("bestmove");
+    assert!(lines.iter().any(|l| l == "info string position: illegal move e2e5"), "{lines:?}");
+    e.quit();
+}
