@@ -1,0 +1,52 @@
+use caissaflow::{Limits, MATE, Position, START_FEN, evaluate, search};
+use std::sync::atomic::AtomicBool;
+
+fn best(fen: &str, depth: u32) -> (String, i32) {
+    let mut pos = Position::from_fen(fen).unwrap();
+    let (m, score) = search(&mut pos, &Limits { depth, deadline: None }, &AtomicBool::new(false));
+    (m.to_string(), score)
+}
+
+#[test]
+fn start_position_is_balanced() {
+    assert_eq!(evaluate(&Position::from_fen(START_FEN).unwrap()), 0);
+}
+
+#[test]
+fn evaluation_is_color_symmetric() {
+    let white = Position::from_fen("4k3/8/8/8/8/8/3Q4/4K3 w - - 0 1").unwrap();
+    let black = Position::from_fen("4k3/3q4/8/8/8/8/8/4K3 b - - 0 1").unwrap();
+    assert!(evaluate(&white) > 800);
+    assert_eq!(evaluate(&white), evaluate(&black));
+}
+
+#[test]
+fn finds_back_rank_mate_in_one() {
+    assert_eq!(best("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", 3), ("a1a8".into(), MATE - 1));
+}
+
+#[test]
+fn finds_mate_in_two() {
+    // 1. Nf6+ gxf6 2. Bxf7#
+    let fen = "r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq - 1 1";
+    assert_eq!(best(fen, 4), ("d5f6".into(), MATE - 3));
+}
+
+#[test]
+fn captures_a_free_queen() {
+    assert_eq!(best("4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1", 3).0, "d1d5");
+}
+
+#[test]
+fn does_not_leave_the_queen_en_prise() {
+    // The queen on e4 is attacked by the d5 pawn, which is defended by c6.
+    let (m, score) = best("7k/8/2p5/3p4/4Q3/8/8/4K3 w - - 0 1", 4);
+    assert!(m.starts_with("e4") && m != "e4d5", "played {m}");
+    assert!(score > 500, "score {score}");
+}
+
+#[test]
+fn stalemate_and_checkmate_return_no_move() {
+    assert_eq!(best("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", 3), ("0000".into(), 0));
+    assert_eq!(best("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", 3).0, "0000");
+}
