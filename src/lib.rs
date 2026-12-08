@@ -4,11 +4,16 @@
 //! <https://github.com/official-stockfish/Stockfish>.
 
 pub mod bitboard;
+pub mod eval;
 pub mod movegen;
 pub mod position;
+pub mod search;
 pub mod types;
+pub mod uci;
 
 pub use bitboard::Bitboard;
+pub use eval::evaluate;
 pub use movegen::{GenType, MoveList, divide, generate, perft};
 pub use position::{GameState, Position, START_FEN};
+pub use search::{Limits, MATE, search};
 pub use types::{Color, Move, MoveType, Piece, PieceType, Square};
