@@ -1,9 +1,6 @@
 build/
 bin/
 
-# Generated source files
-src/magic_data.h
-
 # Prerequisites
 *.d
 
@@ -45,3 +42,4 @@ src/magic_data.h
 
 # debug information files
 *.dwo
+/target
