@@ -160,11 +160,9 @@ fn insufficient_material() {
     ] {
         assert_eq!(Position::from_fen(fen).unwrap().game_state(), GameState::InsufficientMaterial, "{fen}");
     }
-    for fen in [
-        "4k3/8/8/8/8/8/8/3NKN2 w - - 0 1",
-        "1b2k3/8/8/8/8/8/8/4KB2 w - - 0 1",
-        "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
-    ] {
+    for fen in
+        ["4k3/8/8/8/8/8/8/3NKN2 w - - 0 1", "1b2k3/8/8/8/8/8/8/4KB2 w - - 0 1", "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]
+    {
         assert_eq!(Position::from_fen(fen).unwrap().game_state(), GameState::Ongoing, "{fen}");
     }
 }

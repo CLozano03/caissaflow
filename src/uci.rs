@@ -1,21 +1,27 @@
 //! UCI protocol loop. The search runs on its own thread so `stop`, `isready`
 //! and `quit` are answered while it thinks.
 
+use crate::book::Book;
 use crate::movegen::{GenType, generate};
 use crate::position::{Position, START_FEN};
-use crate::search::{Limits, MAX_PLY, search};
+use crate::search::{Limits, MAX_PLY, search_with};
+use crate::tt::Tt;
 use crate::types::Color;
 use std::io::{self, BufRead};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const DEFAULT_HASH_MB: usize = 16;
 
 /// Reads UCI commands from stdin until `quit` or end of input.
 pub fn run() {
     let mut pos = Position::from_fen(START_FEN).expect("start position is valid");
     let stop = Arc::new(AtomicBool::new(false));
+    let tt = Arc::new(Mutex::new(Tt::new(DEFAULT_HASH_MB)));
     let mut worker: Option<JoinHandle<()>> = None;
+    let mut book: Option<Arc<Book>> = None;
 
     for line in io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -24,12 +30,15 @@ pub fn run() {
             Some("uci") => {
                 println!("id name CaissaFlow {}", env!("CARGO_PKG_VERSION"));
                 println!("id author CaissaFlow developers");
+                println!("option name Hash type spin default {DEFAULT_HASH_MB} min 0 max 4096");
+                println!("option name BookFile type string default <empty>");
                 println!("uciok");
             }
             Some("isready") => println!("readyok"),
             Some("ucinewgame") => {
                 finish(&stop, &mut worker);
                 pos = Position::from_fen(START_FEN).expect("start position is valid");
+                tt.lock().unwrap().clear();
             }
             Some("position") => {
                 finish(&stop, &mut worker);
@@ -38,13 +47,40 @@ pub fn run() {
                     Err(e) => println!("info string {e}"),
                 }
             }
+            Some("setoption") => {
+                finish(&stop, &mut worker);
+                match tokens.get(2).copied() {
+                    // setoption name Hash value N
+                    Some(n) if n.eq_ignore_ascii_case("Hash") => {
+                        if let Some(Ok(mb)) = tokens.get(4).map(|v| v.parse::<usize>()) {
+                            tt.lock().unwrap().resize(mb.min(4096));
+                        }
+                    }
+                    // setoption name BookFile value <path>
+                    Some(n) if n.eq_ignore_ascii_case("BookFile") => {
+                        let path = tokens.iter().position(|&x| x == "value").map(|i| tokens[i + 1..].join(" "));
+                        book = match path.as_deref().map(str::trim).filter(|p| !p.is_empty() && *p != "<empty>") {
+                            None => None,
+                            Some(p) => Book::load(std::path::Path::new(p))
+                                .map_err(|e| println!("info string {e}"))
+                                .ok()
+                                .map(Arc::new),
+                        };
+                    }
+                    _ => {}
+                }
+            }
             Some("go") => {
                 finish(&stop, &mut worker);
                 stop.store(false, Ordering::Relaxed);
                 let (limits, infinite) = parse_go(&tokens[1..], pos.side_to_move());
-                let (mut pos, stop) = (pos.clone(), Arc::clone(&stop));
+                let (mut pos, stop, book, tt) = (pos.clone(), Arc::clone(&stop), book.clone(), Arc::clone(&tt));
                 worker = Some(thread::spawn(move || {
-                    let (best, _) = search(&mut pos, &limits, &stop);
+                    let roll = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+                    let best = match book.and_then(|b| b.pick(&pos, roll)) {
+                        Some(m) => m,
+                        None => search_with(&mut pos, &limits, &stop, &mut tt.lock().unwrap()).0,
+                    };
                     // UCI: in infinite mode, bestmove is sent only after `stop`.
                     while infinite && !stop.load(Ordering::Relaxed) {
                         thread::sleep(Duration::from_millis(1));
@@ -103,7 +139,8 @@ fn parse_go(t: &[&str], us: Color) -> (Limits, bool) {
             share.min(left.saturating_sub(50)) // keep a safety margin for GUI lag
         })
     });
-    let depth = num("depth").or_else(|| num("mate").map(|n| 2 * n.max(1) - 1)).map(|d| d.clamp(1, MAX_PLY as u64) as u32);
+    let depth =
+        num("depth").or_else(|| num("mate").map(|n| 2 * n.max(1) - 1)).map(|d| d.clamp(1, MAX_PLY as u64) as u32);
     let nodes = num("nodes");
     let infinite = t.contains(&"infinite") || (budget_ms.is_none() && depth.is_none() && nodes.is_none());
     let deadline = if infinite { None } else { budget_ms.map(|ms| Instant::now() + Duration::from_millis(ms)) };

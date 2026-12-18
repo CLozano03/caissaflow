@@ -288,8 +288,10 @@ fn build_tables() -> Box<Tables> {
     for s1 in Square::all() {
         for pt in [PieceType::Bishop, PieceType::Rook] {
             for s2 in t.pseudo_attacks[pt.idx()][s1.idx()] {
-                t.line[s1.idx()][s2.idx()] =
-                    (sliding_attack(pt, s1, Bitboard::EMPTY) & sliding_attack(pt, s2, Bitboard::EMPTY)) | s1.bb() | s2.bb();
+                t.line[s1.idx()][s2.idx()] = (sliding_attack(pt, s1, Bitboard::EMPTY)
+                    & sliding_attack(pt, s2, Bitboard::EMPTY))
+                    | s1.bb()
+                    | s2.bb();
                 t.between[s1.idx()][s2.idx()] = sliding_attack(pt, s1, s2.bb()) & sliding_attack(pt, s2, s1.bb());
             }
         }

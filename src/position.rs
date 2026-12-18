@@ -251,11 +251,16 @@ impl Position {
         }
         s.push_str(if self.side == Color::White { " w " } else { " b " });
         let cr = self.castling_rights();
-        let flags: String = [(castling::WHITE_OO, 'K'), (castling::WHITE_OOO, 'Q'), (castling::BLACK_OO, 'k'), (castling::BLACK_OOO, 'q')]
-            .iter()
-            .filter(|(f, _)| cr & f != 0)
-            .map(|&(_, c)| c)
-            .collect();
+        let flags: String = [
+            (castling::WHITE_OO, 'K'),
+            (castling::WHITE_OOO, 'Q'),
+            (castling::BLACK_OO, 'k'),
+            (castling::BLACK_OOO, 'q'),
+        ]
+        .iter()
+        .filter(|(f, _)| cr & f != 0)
+        .map(|&(_, c)| c)
+        .collect();
         s.push_str(if flags.is_empty() { "-" } else { &flags });
         match self.ep_square() {
             Some(ep) => s.push_str(&format!(" {ep} ")),
@@ -362,9 +367,11 @@ impl Position {
             MoveType::EnPassant => {
                 let capsq = to.offset(-us.push());
                 let occupied = (self.pieces() ^ from.bb() ^ capsq.bb()) | to.bb();
-                (attacks_bb(Rook, ksq, occupied) & (self.pieces_cp(them, Queen) | self.pieces_cp(them, Rook))).is_empty()
-                    && (attacks_bb(Bishop, ksq, occupied) & (self.pieces_cp(them, Queen) | self.pieces_cp(them, Bishop)))
-                        .is_empty()
+                (attacks_bb(Rook, ksq, occupied) & (self.pieces_cp(them, Queen) | self.pieces_cp(them, Rook)))
+                    .is_empty()
+                    && (attacks_bb(Bishop, ksq, occupied)
+                        & (self.pieces_cp(them, Queen) | self.pieces_cp(them, Bishop)))
+                    .is_empty()
             }
             MoveType::Castling => {
                 // Generated only when not in check; the squares the king

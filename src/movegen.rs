@@ -1,6 +1,8 @@
 //! Move generation (Stockfish's `movegen.cpp`) and perft.
 
-use crate::bitboard::{Bitboard, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, attacks_bb, between_bb, pawn_attacks_bb};
+use crate::bitboard::{
+    Bitboard, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, attacks_bb, between_bb, pawn_attacks_bb,
+};
 use crate::position::{Position, castling_side};
 use crate::types::{Color, Move, MoveType, PieceType, Square};
 use std::ops::Deref;
@@ -148,7 +150,11 @@ fn pawn_moves(pos: &Position, gt: GenType, target: Bitboard, list: &mut MoveList
         if gt == GenType::Evasions {
             push &= target;
         }
-        for (dir, tos, capture) in [(up_right, on7.shift(up_right) & enemies, true), (up_left, on7.shift(up_left) & enemies, true), (up, push, false)] {
+        for (dir, tos, capture) in [
+            (up_right, on7.shift(up_right) & enemies, true),
+            (up_left, on7.shift(up_left) & enemies, true),
+            (up, push, false),
+        ] {
             for to in tos {
                 promotions(list, gt, to.offset(-dir), to, capture);
             }

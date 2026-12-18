@@ -30,13 +30,8 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("perft") => {
-            let depth: u32 = args
-                .get(1)
-                .ok_or(USAGE)?
-                .parse()
-                .ok()
-                .filter(|&d| d >= 1)
-                .ok_or("depth must be a positive integer")?;
+            let depth: u32 =
+                args.get(1).ok_or(USAGE)?.parse().ok().filter(|&d| d >= 1).ok_or("depth must be a positive integer")?;
             let mut pos = position_from(&args[2..])?;
             let mut total = 0;
             for (m, nodes) in divide(&mut pos, depth) {

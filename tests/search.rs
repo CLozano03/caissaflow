@@ -50,3 +50,50 @@ fn stalemate_and_checkmate_return_no_move() {
     assert_eq!(best("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", 3), ("0000".into(), 0));
     assert_eq!(best("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", 3).0, "0000");
 }
+
+#[test]
+fn transposition_table_cuts_nodes_without_changing_result() {
+    use caissaflow::{Tt, search_with};
+    let fen = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P1B2/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8";
+    let run = |mb| {
+        let mut pos = Position::from_fen(fen).unwrap();
+        let lim = Limits { depth: 6, deadline: None, nodes: None };
+        search_with(&mut pos, &lim, &AtomicBool::new(false), &mut Tt::new(mb))
+    };
+    let (off, on) = (run(0), run(16));
+    assert!(on.2 < off.2 * 9 / 10, "nodes with TT {} vs without {}", on.2, off.2);
+    assert_eq!(on.0, off.0);
+}
+
+#[test]
+fn move_ordering_cuts_nodes_without_changing_result() {
+    use caissaflow::{Tt, search_with};
+    // (fen, depth-6 nodes with only TT-move + MVV ordering, best move)
+    let cases = [
+        ("r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P1B2/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8", 811727u64, "e1g1"),
+        ("2rq1rk1/pp3ppp/2n1pn2/3p4/2PP4/P1N1PN2/1B3PPP/R2QKB1R w KQ - 0 10", 1152590, "c4c5"),
+    ];
+    for (fen, base, mv) in cases {
+        let mut pos = Position::from_fen(fen).unwrap();
+        let lim = Limits { depth: 6, deadline: None, nodes: None };
+        let r = search_with(&mut pos, &lim, &AtomicBool::new(false), &mut Tt::new(16));
+        assert_eq!(r.0.to_string(), mv);
+        assert!(r.2 < base * 9 / 10, "nodes {} vs baseline {base}", r.2);
+    }
+}
+
+#[test]
+fn aborted_search_does_not_poison_tt() {
+    use caissaflow::{Tt, search_with};
+    let fen = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P1B2/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 1";
+    let run = |tt: &mut Tt, depth, nodes| {
+        let mut pos = Position::from_fen(fen).unwrap();
+        let lim = Limits { depth, deadline: None, nodes };
+        let (m, s, _) = search_with(&mut pos, &lim, &AtomicBool::new(false), tt);
+        (m.to_string(), s)
+    };
+    let fresh = run(&mut Tt::new(16), 5, None);
+    let mut tt = Tt::new(16);
+    run(&mut tt, 12, Some(20_000));
+    assert_eq!(run(&mut tt, 5, None).1, fresh.1);
+}
