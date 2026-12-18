@@ -1,12 +1,17 @@
 use caissaflow::bitboard::attacks_bb;
-use caissaflow::{Bitboard, Color, GameState, GenType, Move, MoveType, PieceType, Position, START_FEN, generate};
+use caissaflow::{
+    Bitboard, Color, GameState, GenType, Move, MoveType, PieceType, Position, START_FEN, generate,
+};
 
 fn sq(s: &str) -> caissaflow::Square {
     s.parse().unwrap()
 }
 
 fn find(pos: &Position, uci: &str) -> Move {
-    *generate(pos, GenType::Legal).iter().find(|m| m.to_string() == uci).unwrap_or_else(|| panic!("{uci} not legal"))
+    *generate(pos, GenType::Legal)
+        .iter()
+        .find(|m| m.to_string() == uci)
+        .unwrap_or_else(|| panic!("{uci} not legal"))
 }
 
 fn play(pos: &mut Position, moves: &str) {
@@ -40,7 +45,10 @@ fn invalid_fens_are_errors() {
         // Side not to move in check.
         "k3r3/8/8/8/8/8/8/4K3 b - - 0 1",
     ] {
-        assert!(Position::from_fen(fen).is_err(), "{fen:?} should be rejected");
+        assert!(
+            Position::from_fen(fen).is_err(),
+            "{fen:?} should be rejected"
+        );
     }
 }
 
@@ -53,9 +61,18 @@ fn impossible_castling_and_en_passant_are_dropped() {
 
 #[test]
 fn slider_attacks() {
-    assert_eq!(attacks_bb(PieceType::Rook, sq("d4"), Bitboard::EMPTY).count(), 14);
-    assert_eq!(attacks_bb(PieceType::Bishop, sq("d4"), Bitboard::EMPTY).count(), 13);
-    assert_eq!(attacks_bb(PieceType::Knight, sq("a1"), Bitboard::EMPTY).count(), 2);
+    assert_eq!(
+        attacks_bb(PieceType::Rook, sq("d4"), Bitboard::EMPTY).count(),
+        14
+    );
+    assert_eq!(
+        attacks_bb(PieceType::Bishop, sq("d4"), Bitboard::EMPTY).count(),
+        13
+    );
+    assert_eq!(
+        attacks_bb(PieceType::Knight, sq("a1"), Bitboard::EMPTY).count(),
+        2
+    );
     let blockers = sq("d6").bb() | sq("f4").bb();
     let rook = attacks_bb(PieceType::Rook, sq("d4"), blockers);
     assert!(rook.contains(sq("d6")) && !rook.contains(sq("d7")));
@@ -123,7 +140,10 @@ fn checkmate_and_stalemate() {
     let pos = Position::from_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1").unwrap();
     assert_eq!(pos.game_state(), GameState::Stalemate);
 
-    assert_eq!(Position::from_fen(START_FEN).unwrap().game_state(), GameState::Ongoing);
+    assert_eq!(
+        Position::from_fen(START_FEN).unwrap().game_state(),
+        GameState::Ongoing
+    );
 }
 
 #[test]
@@ -158,13 +178,21 @@ fn insufficient_material() {
         // Bishops on same-colored squares (f1 and c8 are both light).
         "2b1k3/8/8/8/8/8/8/4KB2 w - - 0 1",
     ] {
-        assert_eq!(Position::from_fen(fen).unwrap().game_state(), GameState::InsufficientMaterial, "{fen}");
+        assert_eq!(
+            Position::from_fen(fen).unwrap().game_state(),
+            GameState::InsufficientMaterial,
+            "{fen}"
+        );
     }
     for fen in [
         "4k3/8/8/8/8/8/8/3NKN2 w - - 0 1",
         "1b2k3/8/8/8/8/8/8/4KB2 w - - 0 1",
         "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
     ] {
-        assert_eq!(Position::from_fen(fen).unwrap().game_state(), GameState::Ongoing, "{fen}");
+        assert_eq!(
+            Position::from_fen(fen).unwrap().game_state(),
+            GameState::Ongoing,
+            "{fen}"
+        );
     }
 }

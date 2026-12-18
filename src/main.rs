@@ -20,7 +20,11 @@ fn main() -> ExitCode {
 
 /// The FEN may be passed quoted or as separate arguments.
 fn position_from(rest: &[String]) -> Result<Position, String> {
-    if rest.is_empty() { Position::from_fen(START_FEN) } else { Position::from_fen(&rest.join(" ")) }
+    if rest.is_empty() {
+        Position::from_fen(START_FEN)
+    } else {
+        Position::from_fen(&rest.join(" "))
+    }
 }
 
 fn run(args: &[String]) -> Result<(), String> {

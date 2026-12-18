@@ -1,6 +1,9 @@
 //! Move generation (Stockfish's `movegen.cpp`) and perft.
 
-use crate::bitboard::{Bitboard, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, attacks_bb, between_bb, pawn_attacks_bb};
+use crate::bitboard::{
+    Bitboard, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, attacks_bb, between_bb,
+    pawn_attacks_bb,
+};
 use crate::position::{Position, castling_side};
 use crate::types::{Color, Move, MoveType, PieceType, Square};
 use std::ops::Deref;
@@ -28,7 +31,10 @@ pub struct MoveList {
 
 impl MoveList {
     fn new() -> MoveList {
-        MoveList { moves: [Move::NONE; MAX_MOVES], len: 0 }
+        MoveList {
+            moves: [Move::NONE; MAX_MOVES],
+            len: 0,
+        }
     }
 
     fn push(&mut self, m: Move) {
@@ -54,13 +60,18 @@ pub fn generate(pos: &Position, gt: GenType) -> MoveList {
     let us = pos.side_to_move();
     let pinned = pos.blockers_for_king(us) & pos.pieces_of(us);
     let ksq = pos.king_square(us);
-    let pseudo = if pos.checkers().any() { GenType::Evasions } else { GenType::NonEvasions };
+    let pseudo = if pos.checkers().any() {
+        GenType::Evasions
+    } else {
+        GenType::NonEvasions
+    };
     generate_all(pos, pseudo, &mut list);
 
     // Only pinned pieces, king moves and en passant can be illegal.
     let mut legal = MoveList::new();
     for &m in list.iter() {
-        let suspect = pinned.contains(m.from()) || m.from() == ksq || m.kind() == MoveType::EnPassant;
+        let suspect =
+            pinned.contains(m.from()) || m.from() == ksq || m.kind() == MoveType::EnPassant;
         if !suspect || pos.legal(m) {
             legal.push(m);
         }
@@ -84,7 +95,12 @@ fn generate_all(pos: &Position, gt: GenType, list: &mut MoveList) {
             GenType::Legal => unreachable!(),
         };
         pawn_moves(pos, gt, target, list);
-        for pt in [PieceType::Knight, PieceType::Bishop, PieceType::Rook, PieceType::Queen] {
+        for pt in [
+            PieceType::Knight,
+            PieceType::Bishop,
+            PieceType::Rook,
+            PieceType::Queen,
+        ] {
             for from in pos.pieces_cp(us, pt) {
                 for to in attacks_bb(pt, from, pos.pieces()) & target {
                     list.push(Move::new(from, to));
@@ -93,7 +109,11 @@ fn generate_all(pos: &Position, gt: GenType, list: &mut MoveList) {
         }
     }
 
-    let king_target = if gt == GenType::Evasions { !pos.pieces_of(us) } else { target };
+    let king_target = if gt == GenType::Evasions {
+        !pos.pieces_of(us)
+    } else {
+        target
+    };
     for to in attacks_bb(PieceType::King, ksq, Bitboard::EMPTY) & king_target {
         list.push(Move::new(ksq, to));
     }
@@ -103,7 +123,12 @@ fn generate_all(pos: &Position, gt: GenType, list: &mut MoveList) {
         for kingside in [true, false] {
             let cs = castling_side(us, kingside);
             if pos.castling_rights() & cs.right != 0 && (pos.pieces() & cs.path).is_empty() {
-                list.push(Move::make(MoveType::Castling, ksq, cs.king_to, PieceType::Knight));
+                list.push(Move::make(
+                    MoveType::Castling,
+                    ksq,
+                    cs.king_to,
+                    PieceType::Knight,
+                ));
             }
         }
     }
@@ -123,7 +148,11 @@ fn pawn_moves(pos: &Position, gt: GenType, target: Bitboard, list: &mut MoveList
     };
 
     let empty = !pos.pieces();
-    let enemies = if gt == GenType::Evasions { pos.checkers() } else { pos.pieces_of(them) };
+    let enemies = if gt == GenType::Evasions {
+        pos.checkers()
+    } else {
+        pos.pieces_of(them)
+    };
     let pawns = pos.pieces_cp(us, PieceType::Pawn);
     let on7 = pawns & rank7;
     let not7 = pawns & !rank7;
@@ -148,14 +177,21 @@ fn pawn_moves(pos: &Position, gt: GenType, target: Bitboard, list: &mut MoveList
         if gt == GenType::Evasions {
             push &= target;
         }
-        for (dir, tos, capture) in [(up_right, on7.shift(up_right) & enemies, true), (up_left, on7.shift(up_left) & enemies, true), (up, push, false)] {
+        for (dir, tos, capture) in [
+            (up_right, on7.shift(up_right) & enemies, true),
+            (up_left, on7.shift(up_left) & enemies, true),
+            (up, push, false),
+        ] {
             for to in tos {
                 promotions(list, gt, to.offset(-dir), to, capture);
             }
         }
     }
 
-    if matches!(gt, GenType::Captures | GenType::Evasions | GenType::NonEvasions) {
+    if matches!(
+        gt,
+        GenType::Captures | GenType::Evasions | GenType::NonEvasions
+    ) {
         for dir in [up_right, up_left] {
             for to in not7.shift(dir) & enemies {
                 list.push(Move::new(to.offset(-dir), to));
