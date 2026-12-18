@@ -43,12 +43,7 @@ pub fn search(pos: &mut Position, limits: &Limits, stop: &AtomicBool) -> (Move, 
 
 /// Like [`search`], using (and filling) the given transposition table.
 /// Also returns the node count.
-pub fn search_with(
-    pos: &mut Position,
-    limits: &Limits,
-    stop: &AtomicBool,
-    tt: &mut Tt,
-) -> (Move, i32, u64) {
+pub fn search_with(pos: &mut Position, limits: &Limits, stop: &AtomicBool, tt: &mut Tt) -> (Move, i32, u64) {
     let mut s = Searcher {
         tt,
         stop,
@@ -81,11 +76,7 @@ pub fn search_with(
             break; // no legal moves, or a mate already found within this depth
         }
     }
-    (
-        best.0.first().copied().unwrap_or(Move::NONE),
-        best.1,
-        s.nodes,
-    )
+    (best.0.first().copied().unwrap_or(Move::NONE), best.1, s.nodes)
 }
 
 fn uci_score(score: i32) -> String {
@@ -132,13 +123,7 @@ fn is_capture(pos: &Position, m: Move) -> bool {
 
 impl Searcher<'_> {
     /// Higher searches first: TT move, captures (MVV-LVA), killers, history.
-    fn order_score(
-        &self,
-        pos: &Position,
-        m: Move,
-        tt_move: Option<Move>,
-        killers: &[Move; 2],
-    ) -> i32 {
+    fn order_score(&self, pos: &Position, m: Move, tt_move: Option<Move>, killers: &[Move; 2]) -> i32 {
         if Some(m) == tt_move {
             return 1 << 30;
         }
@@ -168,8 +153,7 @@ impl Searcher<'_> {
 
     fn should_stop(&mut self) -> bool {
         self.nodes += 1;
-        let out_of_time =
-            self.nodes.is_multiple_of(2048) && self.deadline.is_some_and(|d| Instant::now() >= d);
+        let out_of_time = self.nodes.is_multiple_of(2048) && self.deadline.is_some_and(|d| Instant::now() >= d);
         if out_of_time || self.max_nodes.is_some_and(|n| self.nodes >= n) {
             self.stop.store(true, Ordering::Relaxed);
         }
@@ -191,9 +175,7 @@ impl Searcher<'_> {
         if ply > 0 && self.should_stop() {
             return 0;
         }
-        if ply > 0
-            && (pos.rule50_count() >= 100 || pos.repetitions() >= 1 || pos.insufficient_material())
-        {
+        if ply > 0 && (pos.rule50_count() >= 100 || pos.repetitions() >= 1 || pos.insufficient_material()) {
             return 0;
         }
         if depth == 0 || ply >= MAX_PLY {
@@ -219,11 +201,7 @@ impl Searcher<'_> {
 
         let mut moves: Vec<Move> = generate(pos, GenType::Legal).to_vec();
         if moves.is_empty() {
-            return if pos.checkers().any() {
-                -MATE + ply as i32
-            } else {
-                0
-            };
+            return if pos.checkers().any() { -MATE + ply as i32 } else { 0 };
         }
         let killers = self.killers[ply as usize];
         moves.sort_by_cached_key(|&m| -self.order_score(pos, m, first, &killers));
@@ -259,8 +237,7 @@ impl Searcher<'_> {
         } else {
             Bound::Upper
         };
-        self.tt
-            .store(key, best_move, to_tt(alpha, ply), depth, bound);
+        self.tt.store(key, best_move, to_tt(alpha, ply), depth, bound);
         alpha
     }
 
@@ -284,11 +261,7 @@ impl Searcher<'_> {
         let mut moves: Vec<Move> = if in_check {
             generate(pos, GenType::Legal).to_vec()
         } else {
-            generate(pos, GenType::Captures)
-                .iter()
-                .copied()
-                .filter(|&m| pos.legal(m))
-                .collect()
+            generate(pos, GenType::Captures).iter().copied().filter(|&m| pos.legal(m)).collect()
         };
         if in_check && moves.is_empty() {
             return -MATE + ply as i32;

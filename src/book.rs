@@ -44,13 +44,19 @@ impl Book {
     }
 
     pub fn from_bytes(b: &[u8]) -> Result<Book, String> {
-        if b.is_empty() || b.len() % 16 != 0 {
+        if b.is_empty() || !b.len().is_multiple_of(16) {
             return Err("book: not a Polyglot file".into());
         }
         let mut v: Vec<_> = b
-            .chunks_exact(16)
+            .as_chunks::<16>()
+            .0
+            .iter()
             .map(|c| {
-                (u64::from_be_bytes(c[..8].try_into().unwrap()), u16::from_be_bytes([c[8], c[9]]), u16::from_be_bytes([c[10], c[11]]))
+                (
+                    u64::from_be_bytes(c[..8].try_into().unwrap()),
+                    u16::from_be_bytes([c[8], c[9]]),
+                    u16::from_be_bytes([c[10], c[11]]),
+                )
             })
             .collect();
         v.sort_by_key(|e| e.0); // stable: keeps file order within a key
@@ -69,7 +75,15 @@ impl Book {
             .filter_map(|e| legal.iter().copied().find(|&m| matches(m, e.1)).map(|m| (m, e.2 as u64)))
             .collect();
         let mut r = roll % cands.iter().map(|c| c.1).sum::<u64>().max(1);
-        cands.iter().find(|c| (r < c.1) || { r -= c.1; false }).map(|c| c.0)
+        cands
+            .iter()
+            .find(|c| {
+                (r < c.1) || {
+                    r -= c.1;
+                    false
+                }
+            })
+            .map(|c| c.0)
     }
 }
 

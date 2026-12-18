@@ -49,22 +49,25 @@ pub fn run() {
             }
             Some("setoption") => {
                 finish(&stop, &mut worker);
-                // setoption name Hash value N
-                if let (Some(&"Hash"), Some(Ok(mb))) =
-                    (tokens.get(2), tokens.get(4).map(|v| v.parse::<usize>()))
-                {
-                    tt.lock().unwrap().resize(mb.min(4096));
-                }
-                // setoption name BookFile value <path>
-                if tokens.get(2).is_some_and(|n| n.eq_ignore_ascii_case("BookFile")) {
-                    let path = tokens.iter().position(|&x| x == "value").map(|i| tokens[i + 1..].join(" "));
-                    book = match path.as_deref().map(str::trim).filter(|p| !p.is_empty() && *p != "<empty>") {
-                        None => None,
-                        Some(p) => Book::load(std::path::Path::new(p))
-                            .map_err(|e| println!("info string {e}"))
-                            .ok()
-                            .map(Arc::new),
-                    };
+                match tokens.get(2).copied() {
+                    // setoption name Hash value N
+                    Some("Hash") => {
+                        if let Some(Ok(mb)) = tokens.get(4).map(|v| v.parse::<usize>()) {
+                            tt.lock().unwrap().resize(mb.min(4096));
+                        }
+                    }
+                    // setoption name BookFile value <path>
+                    Some(n) if n.eq_ignore_ascii_case("BookFile") => {
+                        let path = tokens.iter().position(|&x| x == "value").map(|i| tokens[i + 1..].join(" "));
+                        book = match path.as_deref().map(str::trim).filter(|p| !p.is_empty() && *p != "<empty>") {
+                            None => None,
+                            Some(p) => Book::load(std::path::Path::new(p))
+                                .map_err(|e| println!("info string {e}"))
+                                .ok()
+                                .map(Arc::new),
+                        };
+                    }
+                    _ => {}
                 }
             }
             Some("go") => {
@@ -129,34 +132,17 @@ fn parse_go(t: &[&str], us: Color) -> (Limits, bool) {
         // Clocks can be negative when a GUI reports overstepped time.
         t.get(i + 1)?.parse::<i64>().ok().map(|v| v.max(0) as u64)
     };
-    let (time, inc) = if us == Color::White {
-        ("wtime", "winc")
-    } else {
-        ("btime", "binc")
-    };
+    let (time, inc) = if us == Color::White { ("wtime", "winc") } else { ("btime", "binc") };
     let budget_ms = num("movetime").or_else(|| {
         num(time).map(|left| {
             let share = left / num("movestogo").unwrap_or(30).max(1) + num(inc).unwrap_or(0) / 2;
             share.min(left.saturating_sub(50)) // keep a safety margin for GUI lag
         })
     });
-    let depth = num("depth")
-        .or_else(|| num("mate").map(|n| 2 * n.max(1) - 1))
-        .map(|d| d.clamp(1, MAX_PLY as u64) as u32);
+    let depth =
+        num("depth").or_else(|| num("mate").map(|n| 2 * n.max(1) - 1)).map(|d| d.clamp(1, MAX_PLY as u64) as u32);
     let nodes = num("nodes");
-    let infinite =
-        t.contains(&"infinite") || (budget_ms.is_none() && depth.is_none() && nodes.is_none());
-    let deadline = if infinite {
-        None
-    } else {
-        budget_ms.map(|ms| Instant::now() + Duration::from_millis(ms))
-    };
-    (
-        Limits {
-            depth: depth.unwrap_or(MAX_PLY),
-            deadline,
-            nodes,
-        },
-        infinite,
-    )
+    let infinite = t.contains(&"infinite") || (budget_ms.is_none() && depth.is_none() && nodes.is_none());
+    let deadline = if infinite { None } else { budget_ms.map(|ms| Instant::now() + Duration::from_millis(ms)) };
+    (Limits { depth: depth.unwrap_or(MAX_PLY), deadline, nodes }, infinite)
 }

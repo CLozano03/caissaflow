@@ -184,11 +184,7 @@ const BISHOP_DIRS: [(i8, i8); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
 
 /// Slow reference slider attacks, used only to build the magic tables.
 fn sliding_attack(pt: PieceType, s: Square, occupied: Bitboard) -> Bitboard {
-    let dirs = if pt == PieceType::Rook {
-        ROOK_DIRS
-    } else {
-        BISHOP_DIRS
-    };
+    let dirs = if pt == PieceType::Rook { ROOK_DIRS } else { BISHOP_DIRS };
     let mut attacks = Bitboard::EMPTY;
     for (df, dr) in dirs {
         let mut cur = s;
@@ -253,12 +249,7 @@ fn init_magics(pt: PieceType) -> (Vec<Magic>, Vec<Bitboard>) {
             }
             break magic;
         };
-        magics.push(Magic {
-            mask,
-            magic,
-            offset,
-            shift,
-        });
+        magics.push(Magic { mask, magic, offset, shift });
     }
     (magics, table)
 }
@@ -278,42 +269,15 @@ fn build_tables() -> Box<Tables> {
     });
 
     let leaper = |s: Square, steps: &[(i8, i8)]| {
-        steps
-            .iter()
-            .filter_map(|&(df, dr)| step(s, df, dr))
-            .fold(Bitboard::EMPTY, |b, to| b | to.bb())
+        steps.iter().filter_map(|&(df, dr)| step(s, df, dr)).fold(Bitboard::EMPTY, |b, to| b | to.bb())
     };
     for s in Square::all() {
-        t.pawn_attacks[Color::White.idx()][s.idx()] =
-            s.bb().shift(NORTH_WEST) | s.bb().shift(NORTH_EAST);
-        t.pawn_attacks[Color::Black.idx()][s.idx()] =
-            s.bb().shift(SOUTH_WEST) | s.bb().shift(SOUTH_EAST);
-        t.pseudo_attacks[PieceType::Knight.idx()][s.idx()] = leaper(
-            s,
-            &[
-                (1, 2),
-                (2, 1),
-                (2, -1),
-                (1, -2),
-                (-1, -2),
-                (-2, -1),
-                (-2, 1),
-                (-1, 2),
-            ],
-        );
-        t.pseudo_attacks[PieceType::King.idx()][s.idx()] = leaper(
-            s,
-            &[
-                (1, 1),
-                (1, 0),
-                (1, -1),
-                (0, -1),
-                (-1, -1),
-                (-1, 0),
-                (-1, 1),
-                (0, 1),
-            ],
-        );
+        t.pawn_attacks[Color::White.idx()][s.idx()] = s.bb().shift(NORTH_WEST) | s.bb().shift(NORTH_EAST);
+        t.pawn_attacks[Color::Black.idx()][s.idx()] = s.bb().shift(SOUTH_WEST) | s.bb().shift(SOUTH_EAST);
+        t.pseudo_attacks[PieceType::Knight.idx()][s.idx()] =
+            leaper(s, &[(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)]);
+        t.pseudo_attacks[PieceType::King.idx()][s.idx()] =
+            leaper(s, &[(1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1), (0, 1)]);
         let bishop = sliding_attack(PieceType::Bishop, s, Bitboard::EMPTY);
         let rook = sliding_attack(PieceType::Rook, s, Bitboard::EMPTY);
         t.pseudo_attacks[PieceType::Bishop.idx()][s.idx()] = bishop;
@@ -328,8 +292,7 @@ fn build_tables() -> Box<Tables> {
                     & sliding_attack(pt, s2, Bitboard::EMPTY))
                     | s1.bb()
                     | s2.bb();
-                t.between[s1.idx()][s2.idx()] =
-                    sliding_attack(pt, s1, s2.bb()) & sliding_attack(pt, s2, s1.bb());
+                t.between[s1.idx()][s2.idx()] = sliding_attack(pt, s1, s2.bb()) & sliding_attack(pt, s2, s1.bb());
             }
         }
         for s2 in Square::all() {
@@ -345,9 +308,7 @@ pub fn attacks_bb(pt: PieceType, s: Square, occupied: Bitboard) -> Bitboard {
     match pt {
         PieceType::Bishop => t.bishop_table[t.bishop_magics[s.idx()].index(occupied)],
         PieceType::Rook => t.rook_table[t.rook_magics[s.idx()].index(occupied)],
-        PieceType::Queen => {
-            attacks_bb(PieceType::Bishop, s, occupied) | attacks_bb(PieceType::Rook, s, occupied)
-        }
+        PieceType::Queen => attacks_bb(PieceType::Bishop, s, occupied) | attacks_bb(PieceType::Rook, s, occupied),
         PieceType::Pawn => panic!("use pawn_attacks_bb for pawns"),
         _ => t.pseudo_attacks[pt.idx()][s.idx()],
     }

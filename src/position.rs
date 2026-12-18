@@ -20,12 +20,7 @@ fn zobrist() -> &'static Zobrist {
     static Z: OnceLock<Zobrist> = OnceLock::new();
     Z.get_or_init(|| {
         let mut rng = Prng::new(1_070_372);
-        let mut z = Zobrist {
-            psq: [[0; 64]; 12],
-            enpassant: [0; 8],
-            castling: [0; 16],
-            side: 0,
-        };
+        let mut z = Zobrist { psq: [[0; 64]; 12], enpassant: [0; 8], castling: [0; 16], side: 0 };
         z.psq.iter_mut().flatten().for_each(|k| *k = rng.rand());
         z.enpassant.iter_mut().for_each(|k| *k = rng.rand());
         z.castling.iter_mut().for_each(|k| *k = rng.rand());
@@ -141,8 +136,7 @@ impl Position {
                 if let Some(d) = c.to_digit(10).filter(|d| (1..=8).contains(d)) {
                     file += d as u8;
                 } else {
-                    let p = Piece::from_char(c)
-                        .ok_or_else(|| format!("invalid FEN character '{c}'"))?;
+                    let p = Piece::from_char(c).ok_or_else(|| format!("invalid FEN character '{c}'"))?;
                     if file >= 8 {
                         return Err(format!("FEN rank {} is too long", rank + 1));
                     }
@@ -181,8 +175,7 @@ impl Position {
                 _ => return Err(format!("invalid castling character '{ch}'")),
             };
             let cs = castling_side(c, kingside);
-            let king_home =
-                pos.piece_on(Square::E1.relative(c)) == Some(Piece::new(c, PieceType::King));
+            let king_home = pos.piece_on(Square::E1.relative(c)) == Some(Piece::new(c, PieceType::King));
             let rook_home = pos.piece_on(cs.rook_from) == Some(Piece::new(c, PieceType::Rook));
             if king_home && rook_home {
                 rights |= cs.right;
@@ -196,9 +189,7 @@ impl Position {
                 let them = !us;
                 let valid = sq.rank() == if us == Color::White { 5 } else { 2 }
                     && (pawn_attacks_bb(them, sq) & pos.pieces_cp(us, PieceType::Pawn)).any()
-                    && pos
-                        .pieces_cp(them, PieceType::Pawn)
-                        .contains(sq.offset(them.push()))
+                    && pos.pieces_cp(them, PieceType::Pawn).contains(sq.offset(them.push()))
                     && !pos.pieces().contains(sq)
                     && !pos.pieces().contains(sq.offset(us.push()));
                 valid.then_some(sq)
@@ -206,9 +197,7 @@ impl Position {
         };
 
         let parse_num = |field: Option<&str>, default: u32, name: &str| -> Result<u32, String> {
-            field.map_or(Ok(default), |s| {
-                s.parse().map_err(|_| format!("invalid {name} '{s}'"))
-            })
+            field.map_or(Ok(default), |s| s.parse().map_err(|_| format!("invalid {name} '{s}'")))
         };
         let rule50 = parse_num(fields.next(), 0, "half-move clock")?;
         let fullmove = parse_num(fields.next(), 1, "full-move number")?.max(1);
@@ -260,11 +249,7 @@ impl Position {
                 s.push('/');
             }
         }
-        s.push_str(if self.side == Color::White {
-            " w "
-        } else {
-            " b "
-        });
+        s.push_str(if self.side == Color::White { " w " } else { " b " });
         let cr = self.castling_rights();
         let flags: String = [
             (castling::WHITE_OO, 'K'),
@@ -281,11 +266,7 @@ impl Position {
             Some(ep) => s.push_str(&format!(" {ep} ")),
             None => s.push_str(" - "),
         }
-        s.push_str(&format!(
-            "{} {}",
-            self.rule50_count(),
-            1 + self.game_ply / 2
-        ));
+        s.push_str(&format!("{} {}", self.rule50_count(), 1 + self.game_ply / 2));
         s
     }
 
@@ -386,9 +367,8 @@ impl Position {
             MoveType::EnPassant => {
                 let capsq = to.offset(-us.push());
                 let occupied = (self.pieces() ^ from.bb() ^ capsq.bb()) | to.bb();
-                (attacks_bb(Rook, ksq, occupied)
-                    & (self.pieces_cp(them, Queen) | self.pieces_cp(them, Rook)))
-                .is_empty()
+                (attacks_bb(Rook, ksq, occupied) & (self.pieces_cp(them, Queen) | self.pieces_cp(them, Rook)))
+                    .is_empty()
                     && (attacks_bb(Bishop, ksq, occupied)
                         & (self.pieces_cp(them, Queen) | self.pieces_cp(them, Bishop)))
                     .is_empty()
@@ -406,13 +386,8 @@ impl Position {
                 }
                 true
             }
-            _ if from == ksq => {
-                (self.attackers_to(to, self.pieces() ^ from.bb()) & self.pieces_of(them)).is_empty()
-            }
-            _ => {
-                !self.blockers_for_king(us).contains(from)
-                    || crate::bitboard::aligned(from, to, ksq)
-            }
+            _ if from == ksq => (self.attackers_to(to, self.pieces() ^ from.bb()) & self.pieces_of(them)).is_empty(),
+            _ => !self.blockers_for_king(us).contains(from) || crate::bitboard::aligned(from, to, ksq),
         }
     }
 
@@ -437,9 +412,7 @@ impl Position {
         let us = self.side;
         let them = !us;
         let (from, to) = (m.from(), m.to());
-        let pc = self
-            .piece_on(from)
-            .expect("do_move: no piece on origin square");
+        let pc = self.piece_on(from).expect("do_move: no piece on origin square");
         let mut k = st.key;
 
         if m.kind() == MoveType::Castling {
@@ -449,11 +422,7 @@ impl Position {
             let rook = Piece::new(us, PieceType::Rook).idx();
             k ^= z.psq[rook][cs.rook_from.idx()] ^ z.psq[rook][cs.rook_to.idx()];
         } else {
-            let capsq = if m.kind() == MoveType::EnPassant {
-                to.offset(-us.push())
-            } else {
-                to
-            };
+            let capsq = if m.kind() == MoveType::EnPassant { to.offset(-us.push()) } else { to };
             if let Some(captured) = self.piece_on(capsq) {
                 self.remove_piece(capsq);
                 k ^= z.psq[captured.idx()][capsq.idx()];
@@ -494,18 +463,14 @@ impl Position {
         st.key = k;
         self.side = them;
         self.states.push(st);
-        let checkers =
-            self.attackers_to(self.king_square(them), self.pieces()) & self.pieces_of(us);
+        let checkers = self.attackers_to(self.king_square(them), self.pieces()) & self.pieces_of(us);
         self.st_mut().checkers = checkers;
         self.set_check_info();
     }
 
     /// Reverts `m`, which must be the last move made with `do_move`.
     pub fn undo_move(&mut self, m: Move) {
-        assert!(
-            self.states.len() > 1,
-            "undo_move without a matching do_move"
-        );
+        assert!(self.states.len() > 1, "undo_move without a matching do_move");
         self.side = !self.side;
         let us = self.side;
         let (from, to) = (m.from(), m.to());
@@ -522,11 +487,7 @@ impl Position {
             }
             self.move_piece(to, from);
             if let Some(captured) = st.captured {
-                let capsq = if m.kind() == MoveType::EnPassant {
-                    to.offset(-us.push())
-                } else {
-                    to
-                };
+                let capsq = if m.kind() == MoveType::EnPassant { to.offset(-us.push()) } else { to };
                 self.put_piece(captured, capsq);
             }
         }
@@ -537,11 +498,7 @@ impl Position {
 
     pub fn game_state(&self) -> GameState {
         if generate(self, GenType::Legal).is_empty() {
-            return if self.checkers().any() {
-                GameState::Checkmate
-            } else {
-                GameState::Stalemate
-            };
+            return if self.checkers().any() { GameState::Checkmate } else { GameState::Stalemate };
         }
         if self.rule50_count() >= 100 {
             GameState::FiftyMoveRule
@@ -561,10 +518,7 @@ impl Position {
         let st = self.st();
         let end = st.rule50.min(st.plies_from_null) as usize;
         let n = self.states.len() - 1;
-        (4..=end)
-            .step_by(2)
-            .filter(|&i| self.states[n - i].key == st.key)
-            .count()
+        (4..=end).step_by(2).filter(|&i| self.states[n - i].key == st.key).count()
     }
 
     /// Dead positions: bare kings, a single minor piece, or only bishops all
@@ -579,8 +533,7 @@ impl Position {
             return true;
         }
         knights.is_empty()
-            && ((bishops & Bitboard::DARK_SQUARES).is_empty()
-                || (bishops & !Bitboard::DARK_SQUARES).is_empty())
+            && ((bishops & Bitboard::DARK_SQUARES).is_empty() || (bishops & !Bitboard::DARK_SQUARES).is_empty())
     }
 
     // ---- internals ----
@@ -594,9 +547,7 @@ impl Position {
     }
 
     fn remove_piece(&mut self, s: Square) -> Piece {
-        let p = self.board[s.idx()]
-            .take()
-            .expect("remove_piece: empty square");
+        let p = self.board[s.idx()].take().expect("remove_piece: empty square");
         let b = s.bb();
         self.by_type[0] ^= b;
         self.by_type[p.kind.idx()] ^= b;
@@ -627,10 +578,8 @@ impl Position {
     }
 
     fn set_check_info(&mut self) {
-        let white =
-            self.slider_blockers(self.pieces_of(Color::Black), self.king_square(Color::White));
-        let black =
-            self.slider_blockers(self.pieces_of(Color::White), self.king_square(Color::Black));
+        let white = self.slider_blockers(self.pieces_of(Color::Black), self.king_square(Color::White));
+        let black = self.slider_blockers(self.pieces_of(Color::White), self.king_square(Color::Black));
         self.st_mut().blockers_for_king = [white, black];
     }
 
@@ -638,10 +587,8 @@ impl Position {
     /// `sliders`. Stockfish also returns the pinners; nothing here needs them.
     fn slider_blockers(&self, sliders: Bitboard, s: Square) -> Bitboard {
         use PieceType::*;
-        let snipers = ((attacks_bb(Rook, s, Bitboard::EMPTY)
-            & (self.pieces_pt(Queen) | self.pieces_pt(Rook)))
-            | (attacks_bb(Bishop, s, Bitboard::EMPTY)
-                & (self.pieces_pt(Queen) | self.pieces_pt(Bishop))))
+        let snipers = ((attacks_bb(Rook, s, Bitboard::EMPTY) & (self.pieces_pt(Queen) | self.pieces_pt(Rook)))
+            | (attacks_bb(Bishop, s, Bitboard::EMPTY) & (self.pieces_pt(Queen) | self.pieces_pt(Bishop))))
             & sliders;
         let occupancy = self.pieces() ^ snipers;
         let mut blockers = Bitboard::EMPTY;
@@ -660,9 +607,7 @@ impl fmt::Display for Position {
         writeln!(f, " +---+---+---+---+---+---+---+---+")?;
         for rank in (0..8).rev() {
             for file in 0..8 {
-                let c = self
-                    .piece_on(Square::new(file, rank))
-                    .map_or(' ', Piece::to_char);
+                let c = self.piece_on(Square::new(file, rank)).map_or(' ', Piece::to_char);
                 write!(f, " | {c}")?;
             }
             writeln!(f, " | {}", rank + 1)?;

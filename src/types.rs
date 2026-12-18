@@ -77,11 +77,7 @@ impl Piece {
             'k' => PieceType::King,
             _ => return None,
         };
-        let color = if c.is_ascii_uppercase() {
-            Color::White
-        } else {
-            Color::Black
-        };
+        let color = if c.is_ascii_uppercase() { Color::White } else { Color::Black };
         Some(Piece::new(color, kind))
     }
 
@@ -160,12 +156,7 @@ impl FromStr for Square {
 
 impl fmt::Display for Square {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(
-            f,
-            "{}{}",
-            (b'a' + self.file()) as char,
-            (b'1' + self.rank()) as char
-        )
+        write!(f, "{}{}", (b'a' + self.file()) as char, (b'1' + self.rank()) as char)
     }
 }
 
@@ -256,11 +247,7 @@ impl fmt::Display for Move {
         }
         write!(f, "{}{}", self.from(), self.to())?;
         if self.kind() == MoveType::Promotion {
-            write!(
-                f,
-                "{}",
-                Piece::new(Color::Black, self.promotion()).to_char()
-            )?;
+            write!(f, "{}", Piece::new(Color::Black, self.promotion()).to_char())?;
         }
         Ok(())
     }

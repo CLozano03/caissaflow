@@ -20,11 +20,7 @@ fn main() -> ExitCode {
 
 /// The FEN may be passed quoted or as separate arguments.
 fn position_from(rest: &[String]) -> Result<Position, String> {
-    if rest.is_empty() {
-        Position::from_fen(START_FEN)
-    } else {
-        Position::from_fen(&rest.join(" "))
-    }
+    if rest.is_empty() { Position::from_fen(START_FEN) } else { Position::from_fen(&rest.join(" ")) }
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -34,13 +30,8 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("perft") => {
-            let depth: u32 = args
-                .get(1)
-                .ok_or(USAGE)?
-                .parse()
-                .ok()
-                .filter(|&d| d >= 1)
-                .ok_or("depth must be a positive integer")?;
+            let depth: u32 =
+                args.get(1).ok_or(USAGE)?.parse().ok().filter(|&d| d >= 1).ok_or("depth must be a positive integer")?;
             let mut pos = position_from(&args[2..])?;
             let mut total = 0;
             for (m, nodes) in divide(&mut pos, depth) {
