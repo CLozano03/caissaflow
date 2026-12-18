@@ -3,18 +3,22 @@
 
 use crate::movegen::{GenType, generate};
 use crate::position::{Position, START_FEN};
-use crate::search::{Limits, MAX_PLY, search};
+use crate::search::{Limits, MAX_PLY, search_with};
+use crate::tt::Tt;
 use crate::types::Color;
 use std::io::{self, BufRead};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+const DEFAULT_HASH_MB: usize = 16;
 
 /// Reads UCI commands from stdin until `quit` or end of input.
 pub fn run() {
     let mut pos = Position::from_fen(START_FEN).expect("start position is valid");
     let stop = Arc::new(AtomicBool::new(false));
+    let tt = Arc::new(Mutex::new(Tt::new(DEFAULT_HASH_MB)));
     let mut worker: Option<JoinHandle<()>> = None;
 
     for line in io::stdin().lock().lines() {
@@ -24,12 +28,23 @@ pub fn run() {
             Some("uci") => {
                 println!("id name CaissaFlow {}", env!("CARGO_PKG_VERSION"));
                 println!("id author CaissaFlow developers");
+                println!("option name Hash type spin default {DEFAULT_HASH_MB} min 0 max 4096");
                 println!("uciok");
             }
             Some("isready") => println!("readyok"),
             Some("ucinewgame") => {
                 finish(&stop, &mut worker);
                 pos = Position::from_fen(START_FEN).expect("start position is valid");
+                tt.lock().unwrap().clear();
+            }
+            Some("setoption") => {
+                finish(&stop, &mut worker);
+                // setoption name Hash value N
+                if let (Some(&"Hash"), Some(Ok(mb))) =
+                    (tokens.get(2), tokens.get(4).map(|v| v.parse::<usize>()))
+                {
+                    tt.lock().unwrap().resize(mb.min(4096));
+                }
             }
             Some("position") => {
                 finish(&stop, &mut worker);
@@ -42,9 +57,9 @@ pub fn run() {
                 finish(&stop, &mut worker);
                 stop.store(false, Ordering::Relaxed);
                 let (limits, infinite) = parse_go(&tokens[1..], pos.side_to_move());
-                let (mut pos, stop) = (pos.clone(), Arc::clone(&stop));
+                let (mut pos, stop, tt) = (pos.clone(), Arc::clone(&stop), Arc::clone(&tt));
                 worker = Some(thread::spawn(move || {
-                    let (best, _) = search(&mut pos, &limits, &stop);
+                    let (best, ..) = search_with(&mut pos, &limits, &stop, &mut tt.lock().unwrap());
                     // UCI: in infinite mode, bestmove is sent only after `stop`.
                     while infinite && !stop.load(Ordering::Relaxed) {
                         thread::sleep(Duration::from_millis(1));
@@ -96,16 +111,34 @@ fn parse_go(t: &[&str], us: Color) -> (Limits, bool) {
         // Clocks can be negative when a GUI reports overstepped time.
         t.get(i + 1)?.parse::<i64>().ok().map(|v| v.max(0) as u64)
     };
-    let (time, inc) = if us == Color::White { ("wtime", "winc") } else { ("btime", "binc") };
+    let (time, inc) = if us == Color::White {
+        ("wtime", "winc")
+    } else {
+        ("btime", "binc")
+    };
     let budget_ms = num("movetime").or_else(|| {
         num(time).map(|left| {
             let share = left / num("movestogo").unwrap_or(30).max(1) + num(inc).unwrap_or(0) / 2;
             share.min(left.saturating_sub(50)) // keep a safety margin for GUI lag
         })
     });
-    let depth = num("depth").or_else(|| num("mate").map(|n| 2 * n.max(1) - 1)).map(|d| d.clamp(1, MAX_PLY as u64) as u32);
+    let depth = num("depth")
+        .or_else(|| num("mate").map(|n| 2 * n.max(1) - 1))
+        .map(|d| d.clamp(1, MAX_PLY as u64) as u32);
     let nodes = num("nodes");
-    let infinite = t.contains(&"infinite") || (budget_ms.is_none() && depth.is_none() && nodes.is_none());
-    let deadline = if infinite { None } else { budget_ms.map(|ms| Instant::now() + Duration::from_millis(ms)) };
-    (Limits { depth: depth.unwrap_or(MAX_PLY), deadline, nodes }, infinite)
+    let infinite =
+        t.contains(&"infinite") || (budget_ms.is_none() && depth.is_none() && nodes.is_none());
+    let deadline = if infinite {
+        None
+    } else {
+        budget_ms.map(|ms| Instant::now() + Duration::from_millis(ms))
+    };
+    (
+        Limits {
+            depth: depth.unwrap_or(MAX_PLY),
+            deadline,
+            nodes,
+        },
+        infinite,
+    )
 }

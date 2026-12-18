@@ -3,7 +3,15 @@ use std::sync::atomic::AtomicBool;
 
 fn best(fen: &str, depth: u32) -> (String, i32) {
     let mut pos = Position::from_fen(fen).unwrap();
-    let (m, score) = search(&mut pos, &Limits { depth, deadline: None, nodes: None }, &AtomicBool::new(false));
+    let (m, score) = search(
+        &mut pos,
+        &Limits {
+            depth,
+            deadline: None,
+            nodes: None,
+        },
+        &AtomicBool::new(false),
+    );
     (m.to_string(), score)
 }
 
@@ -22,7 +30,10 @@ fn evaluation_is_color_symmetric() {
 
 #[test]
 fn finds_back_rank_mate_in_one() {
-    assert_eq!(best("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", 3), ("a1a8".into(), MATE - 1));
+    assert_eq!(
+        best("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", 3),
+        ("a1a8".into(), MATE - 1)
+    );
 }
 
 #[test]
@@ -47,6 +58,32 @@ fn does_not_leave_the_queen_en_prise() {
 
 #[test]
 fn stalemate_and_checkmate_return_no_move() {
-    assert_eq!(best("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", 3), ("0000".into(), 0));
+    assert_eq!(
+        best("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", 3),
+        ("0000".into(), 0)
+    );
     assert_eq!(best("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", 3).0, "0000");
+}
+
+#[test]
+fn transposition_table_cuts_nodes_without_changing_result() {
+    use caissaflow::{Tt, search_with};
+    let fen = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P1B2/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8";
+    let run = |mb| {
+        let mut pos = Position::from_fen(fen).unwrap();
+        let lim = Limits {
+            depth: 6,
+            deadline: None,
+            nodes: None,
+        };
+        search_with(&mut pos, &lim, &AtomicBool::new(false), &mut Tt::new(mb))
+    };
+    let (off, on) = (run(0), run(16));
+    assert!(
+        on.2 < off.2 * 9 / 10,
+        "nodes with TT {} vs without {}",
+        on.2,
+        off.2
+    );
+    assert_eq!(on.0, off.0);
 }

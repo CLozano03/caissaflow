@@ -3,6 +3,7 @@
 use crate::eval::evaluate;
 use crate::movegen::{GenType, generate};
 use crate::position::Position;
+use crate::tt::{Bound, Tt};
 use crate::types::{Move, MoveType};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -21,6 +22,7 @@ pub struct Limits {
 }
 
 struct Searcher<'a> {
+    tt: &'a mut Tt,
     stop: &'a AtomicBool,
     deadline: Option<Instant>,
     max_nodes: Option<u64>,
@@ -32,7 +34,25 @@ struct Searcher<'a> {
 /// `Move::NONE` when there are no legal moves. Depth 1 always completes, so a
 /// move is returned even if `stop` is already set.
 pub fn search(pos: &mut Position, limits: &Limits, stop: &AtomicBool) -> (Move, i32) {
-    let mut s = Searcher { stop, deadline: limits.deadline, max_nodes: limits.nodes, nodes: 0 };
+    let (m, score, _) = search_with(pos, limits, stop, &mut Tt::new(16));
+    (m, score)
+}
+
+/// Like [`search`], using (and filling) the given transposition table.
+/// Also returns the node count.
+pub fn search_with(
+    pos: &mut Position,
+    limits: &Limits,
+    stop: &AtomicBool,
+    tt: &mut Tt,
+) -> (Move, i32, u64) {
+    let mut s = Searcher {
+        tt,
+        stop,
+        deadline: limits.deadline,
+        max_nodes: limits.nodes,
+        nodes: 0,
+    };
     let start = Instant::now();
     let mut best: (Vec<Move>, i32) = (Vec::new(), 0);
 
@@ -56,7 +76,11 @@ pub fn search(pos: &mut Position, limits: &Limits, stop: &AtomicBool) -> (Move, 
             break; // no legal moves, or a mate already found within this depth
         }
     }
-    (best.0.first().copied().unwrap_or(Move::NONE), best.1)
+    (
+        best.0.first().copied().unwrap_or(Move::NONE),
+        best.1,
+        s.nodes,
+    )
 }
 
 fn uci_score(score: i32) -> String {
@@ -66,6 +90,27 @@ fn uci_score(score: i32) -> String {
         format!("mate {}", if score > 0 { moves } else { -moves })
     } else {
         format!("cp {score}")
+    }
+}
+
+/// Mate scores are stored relative to the node, not the root.
+fn to_tt(score: i32, ply: u32) -> i32 {
+    if score >= MATE - MAX_PLY as i32 {
+        score + ply as i32
+    } else if score <= -MATE + MAX_PLY as i32 {
+        score - ply as i32
+    } else {
+        score
+    }
+}
+
+fn from_tt(score: i32, ply: u32) -> i32 {
+    if score >= MATE - MAX_PLY as i32 {
+        score - ply as i32
+    } else if score <= -MATE + MAX_PLY as i32 {
+        score + ply as i32
+    } else {
+        score
     }
 }
 
@@ -79,7 +124,8 @@ fn captured_value(pos: &Position, m: Move) -> i32 {
 impl Searcher<'_> {
     fn should_stop(&mut self) -> bool {
         self.nodes += 1;
-        let out_of_time = self.nodes.is_multiple_of(2048) && self.deadline.is_some_and(|d| Instant::now() >= d);
+        let out_of_time =
+            self.nodes.is_multiple_of(2048) && self.deadline.is_some_and(|d| Instant::now() >= d);
         if out_of_time || self.max_nodes.is_some_and(|n| self.nodes >= n) {
             self.stop.store(true, Ordering::Relaxed);
         }
@@ -101,19 +147,44 @@ impl Searcher<'_> {
         if ply > 0 && self.should_stop() {
             return 0;
         }
-        if ply > 0 && (pos.rule50_count() >= 100 || pos.repetitions() >= 1 || pos.insufficient_material()) {
+        if ply > 0
+            && (pos.rule50_count() >= 100 || pos.repetitions() >= 1 || pos.insufficient_material())
+        {
             return 0;
         }
         if depth == 0 || ply >= MAX_PLY {
             return self.quiescence(pos, ply, alpha, beta);
         }
 
+        let key = pos.key();
+        let mut first = first;
+        if let Some(e) = self.tt.probe(key) {
+            let score = from_tt(e.score, ply);
+            let cut = match e.bound {
+                Bound::Exact => true,
+                Bound::Lower => score >= beta,
+                Bound::Upper => score <= alpha,
+            };
+            if ply > 0 && e.depth >= depth && cut {
+                return score;
+            }
+            if e.mv != Move::NONE {
+                first = Some(e.mv);
+            }
+        }
+
         let mut moves: Vec<Move> = generate(pos, GenType::Legal).to_vec();
         if moves.is_empty() {
-            return if pos.checkers().any() { -MATE + ply as i32 } else { 0 };
+            return if pos.checkers().any() {
+                -MATE + ply as i32
+            } else {
+                0
+            };
         }
-        // ponytail: MVV ordering only; add killers/history with the TT milestone.
+        // ponytail: MVV ordering only; killers/history can come later.
         moves.sort_by_key(|&m| (Some(m) != first, -captured_value(pos, m)));
+        let orig_alpha = alpha;
+        let mut best_move = Move::NONE;
 
         let mut child = Vec::new();
         for m in moves {
@@ -125,6 +196,7 @@ impl Searcher<'_> {
             }
             if score > alpha {
                 alpha = score;
+                best_move = m;
                 pv.clear();
                 pv.push(m);
                 pv.extend_from_slice(&child);
@@ -133,6 +205,15 @@ impl Searcher<'_> {
                 }
             }
         }
+        let bound = if alpha >= beta {
+            Bound::Lower
+        } else if alpha > orig_alpha {
+            Bound::Exact
+        } else {
+            Bound::Upper
+        };
+        self.tt
+            .store(key, best_move, to_tt(alpha, ply), depth, bound);
         alpha
     }
 
@@ -156,7 +237,11 @@ impl Searcher<'_> {
         let mut moves: Vec<Move> = if in_check {
             generate(pos, GenType::Legal).to_vec()
         } else {
-            generate(pos, GenType::Captures).iter().copied().filter(|&m| pos.legal(m)).collect()
+            generate(pos, GenType::Captures)
+                .iter()
+                .copied()
+                .filter(|&m| pos.legal(m))
+                .collect()
         };
         if in_check && moves.is_empty() {
             return -MATE + ply as i32;
