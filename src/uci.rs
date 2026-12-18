@@ -1,6 +1,7 @@
 //! UCI protocol loop. The search runs on its own thread so `stop`, `isready`
 //! and `quit` are answered while it thinks.
 
+use crate::book::Book;
 use crate::movegen::{GenType, generate};
 use crate::position::{Position, START_FEN};
 use crate::search::{Limits, MAX_PLY, search_with};
@@ -10,7 +11,7 @@ use std::io::{self, BufRead};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_HASH_MB: usize = 16;
 
@@ -20,6 +21,7 @@ pub fn run() {
     let stop = Arc::new(AtomicBool::new(false));
     let tt = Arc::new(Mutex::new(Tt::new(DEFAULT_HASH_MB)));
     let mut worker: Option<JoinHandle<()>> = None;
+    let mut book: Option<Arc<Book>> = None;
 
     for line in io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -29,6 +31,7 @@ pub fn run() {
                 println!("id name CaissaFlow {}", env!("CARGO_PKG_VERSION"));
                 println!("id author CaissaFlow developers");
                 println!("option name Hash type spin default {DEFAULT_HASH_MB} min 0 max 4096");
+                println!("option name BookFile type string default <empty>");
                 println!("uciok");
             }
             Some("isready") => println!("readyok"),
@@ -36,6 +39,13 @@ pub fn run() {
                 finish(&stop, &mut worker);
                 pos = Position::from_fen(START_FEN).expect("start position is valid");
                 tt.lock().unwrap().clear();
+            }
+            Some("position") => {
+                finish(&stop, &mut worker);
+                match parse_position(&tokens[1..]) {
+                    Ok(p) => pos = p,
+                    Err(e) => println!("info string {e}"),
+                }
             }
             Some("setoption") => {
                 finish(&stop, &mut worker);
@@ -45,21 +55,29 @@ pub fn run() {
                 {
                     tt.lock().unwrap().resize(mb.min(4096));
                 }
-            }
-            Some("position") => {
-                finish(&stop, &mut worker);
-                match parse_position(&tokens[1..]) {
-                    Ok(p) => pos = p,
-                    Err(e) => println!("info string {e}"),
+                // setoption name BookFile value <path>
+                if tokens.get(2).is_some_and(|n| n.eq_ignore_ascii_case("BookFile")) {
+                    let path = tokens.iter().position(|&x| x == "value").map(|i| tokens[i + 1..].join(" "));
+                    book = match path.as_deref().map(str::trim).filter(|p| !p.is_empty() && *p != "<empty>") {
+                        None => None,
+                        Some(p) => Book::load(std::path::Path::new(p))
+                            .map_err(|e| println!("info string {e}"))
+                            .ok()
+                            .map(Arc::new),
+                    };
                 }
             }
             Some("go") => {
                 finish(&stop, &mut worker);
                 stop.store(false, Ordering::Relaxed);
                 let (limits, infinite) = parse_go(&tokens[1..], pos.side_to_move());
-                let (mut pos, stop, tt) = (pos.clone(), Arc::clone(&stop), Arc::clone(&tt));
+                let (mut pos, stop, book, tt) = (pos.clone(), Arc::clone(&stop), book.clone(), Arc::clone(&tt));
                 worker = Some(thread::spawn(move || {
-                    let (best, ..) = search_with(&mut pos, &limits, &stop, &mut tt.lock().unwrap());
+                    let roll = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+                    let best = match book.and_then(|b| b.pick(&pos, roll)) {
+                        Some(m) => m,
+                        None => search_with(&mut pos, &limits, &stop, &mut tt.lock().unwrap()).0,
+                    };
                     // UCI: in infinite mode, bestmove is sent only after `stop`.
                     while infinite && !stop.load(Ordering::Relaxed) {
                         thread::sleep(Duration::from_millis(1));

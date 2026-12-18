@@ -4,6 +4,7 @@
 //! <https://github.com/official-stockfish/Stockfish>.
 
 pub mod bitboard;
+pub mod book;
 pub mod eval;
 pub mod movegen;
 pub mod position;

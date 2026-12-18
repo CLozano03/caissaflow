@@ -155,6 +155,28 @@ fn node_and_mate_limits_end_the_search() {
 }
 
 #[test]
+fn book_move_is_played_and_bad_book_falls_back() {
+    // One entry: start position -> d2d4 (Polyglot key 463b96181691fc9c).
+    let mut bin = 0x463b96181691fc9cu64.to_be_bytes().to_vec();
+    bin.extend_from_slice(&(3u16 | 3 << 3 | 3 << 6 | 1 << 9).to_be_bytes());
+    bin.extend_from_slice(&[0, 1, 0, 0, 0, 0]);
+    let path = std::env::temp_dir().join(format!("cf_book_{}.bin", std::process::id()));
+    std::fs::write(&path, bin).unwrap();
+
+    let mut e = Engine::start();
+    e.send(&format!("setoption name BookFile value {}", path.display()));
+    e.send("position startpos");
+    e.send("go depth 1");
+    assert!(e.until("bestmove").last().unwrap().starts_with("bestmove d2d4"));
+
+    e.send("setoption name BookFile value /nonexistent/x.bin");
+    e.send("go depth 1");
+    assert!(e.until("bestmove").last().unwrap().starts_with("bestmove "));
+    e.send("quit");
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
 fn hash_option_is_advertised_and_accepted() {
     let mut e = Engine::start();
     e.send("uci");
