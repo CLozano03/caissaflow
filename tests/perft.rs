@@ -15,12 +15,7 @@ fn check(fen: &str, expected: &[u64]) {
     let before = pos.fen();
     let key = pos.key();
     for (depth, &nodes) in expected.iter().enumerate() {
-        assert_eq!(
-            perft(&mut pos, depth as u32 + 1),
-            nodes,
-            "{fen} depth {}",
-            depth + 1
-        );
+        assert_eq!(perft(&mut pos, depth as u32 + 1), nodes, "{fen} depth {}", depth + 1);
     }
     // do_move/undo_move must restore the position exactly.
     assert_eq!(pos.fen(), before);
@@ -61,10 +56,7 @@ fn position6() {
 #[test]
 #[ignore]
 fn deep() {
-    check(
-        caissaflow::START_FEN,
-        &[20, 400, 8_902, 197_281, 4_865_609, 119_060_324],
-    );
+    check(caissaflow::START_FEN, &[20, 400, 8_902, 197_281, 4_865_609, 119_060_324]);
     check(KIWIPETE, &[48, 2_039, 97_862, 4_085_603, 193_690_690]);
     check(POS3, &[14, 191, 2_812, 43_238, 674_624, 11_030_083]);
     check(POS4, &[6, 264, 9_467, 422_333, 15_833_292]);

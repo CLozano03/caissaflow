@@ -18,13 +18,7 @@ pub struct Entry {
     pub bound: Bound,
 }
 
-const EMPTY: Entry = Entry {
-    key: 0,
-    mv: Move::NONE,
-    score: 0,
-    depth: 0,
-    bound: Bound::Exact,
-};
+const EMPTY: Entry = Entry { key: 0, mv: Move::NONE, score: 0, depth: 0, bound: Bound::Exact };
 
 pub struct Tt {
     slots: Vec<Entry>,
@@ -33,9 +27,7 @@ pub struct Tt {
 impl Tt {
     /// A table of about `mb` megabytes; 0 disables it.
     pub fn new(mb: usize) -> Tt {
-        Tt {
-            slots: vec![EMPTY; mb * 1024 * 1024 / size_of::<Entry>()],
-        }
+        Tt { slots: vec![EMPTY; mb * 1024 * 1024 / size_of::<Entry>()] }
     }
 
     pub fn resize(&mut self, mb: usize) {
@@ -60,13 +52,7 @@ impl Tt {
     pub fn store(&mut self, key: u64, mv: Move, score: i32, depth: u32, bound: Bound) {
         if !self.slots.is_empty() {
             let i = self.index(key);
-            self.slots[i] = Entry {
-                key,
-                mv,
-                score,
-                depth,
-                bound,
-            };
+            self.slots[i] = Entry { key, mv, score, depth, bound };
         }
     }
 }

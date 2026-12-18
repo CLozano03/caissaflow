@@ -22,12 +22,7 @@ impl Engine {
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let (tx, out) = channel();
-        std::thread::spawn(move || {
-            stdout
-                .lines()
-                .map_while(Result::ok)
-                .try_for_each(|l| tx.send(l))
-        });
+        std::thread::spawn(move || stdout.lines().map_while(Result::ok).try_for_each(|l| tx.send(l)));
         Engine { child, stdin, out }
     }
 
@@ -70,20 +65,9 @@ fn handshake_and_depth_limited_search() {
     e.send("position startpos moves e2e4");
     e.send("go depth 3");
     let lines = e.until("bestmove");
-    assert!(
-        lines.iter().any(|l| l.starts_with("info depth 3 ")),
-        "{lines:?}"
-    );
-    let best = lines
-        .last()
-        .unwrap()
-        .strip_prefix("bestmove ")
-        .unwrap()
-        .to_string();
-    assert!(
-        best.as_bytes()[1] == b'7' || best.as_bytes()[1] == b'8',
-        "{best}"
-    );
+    assert!(lines.iter().any(|l| l.starts_with("info depth 3 ")), "{lines:?}");
+    let best = lines.last().unwrap().strip_prefix("bestmove ").unwrap().to_string();
+    assert!(best.as_bytes()[1] == b'7' || best.as_bytes()[1] == b'8', "{best}");
     e.quit();
 }
 
@@ -94,10 +78,7 @@ fn position_fen_finds_the_mate() {
     e.send("go movetime 200");
     let lines = e.until("bestmove");
     assert_eq!(lines.last().unwrap(), "bestmove a1a8");
-    assert!(
-        lines.iter().any(|l| l.contains("score mate 1")),
-        "{lines:?}"
-    );
+    assert!(lines.iter().any(|l| l.contains("score mate 1")), "{lines:?}");
     e.quit();
 }
 
@@ -133,12 +114,7 @@ fn illegal_move_is_reported_and_keeps_the_position() {
     e.send("position startpos moves e2e5");
     e.send("go depth 1");
     let lines = e.until("bestmove");
-    assert!(
-        lines
-            .iter()
-            .any(|l| l == "info string position: illegal move e2e5"),
-        "{lines:?}"
-    );
+    assert!(lines.iter().any(|l| l == "info string position: illegal move e2e5"), "{lines:?}");
     e.quit();
 }
 
@@ -181,12 +157,7 @@ fn hash_option_is_advertised_and_accepted() {
     let mut e = Engine::start();
     e.send("uci");
     let lines = e.until("uciok");
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.starts_with("option name Hash type spin")),
-        "{lines:?}"
-    );
+    assert!(lines.iter().any(|l| l.starts_with("option name Hash type spin")), "{lines:?}");
     e.send("setoption name Hash value 1");
     e.send("ucinewgame");
     e.send("position startpos");
