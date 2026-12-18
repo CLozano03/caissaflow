@@ -81,3 +81,19 @@ fn move_ordering_cuts_nodes_without_changing_result() {
         assert!(r.2 < base * 9 / 10, "nodes {} vs baseline {base}", r.2);
     }
 }
+
+#[test]
+fn aborted_search_does_not_poison_tt() {
+    use caissaflow::{Tt, search_with};
+    let fen = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P1B2/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 1";
+    let run = |tt: &mut Tt, depth, nodes| {
+        let mut pos = Position::from_fen(fen).unwrap();
+        let lim = Limits { depth, deadline: None, nodes };
+        let (m, s, _) = search_with(&mut pos, &lim, &AtomicBool::new(false), tt);
+        (m.to_string(), s)
+    };
+    let fresh = run(&mut Tt::new(16), 5, None);
+    let mut tt = Tt::new(16);
+    run(&mut tt, 12, Some(20_000));
+    assert_eq!(run(&mut tt, 5, None).1, fresh.1);
+}

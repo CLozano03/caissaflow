@@ -230,6 +230,9 @@ impl Searcher<'_> {
                 }
             }
         }
+        if self.stop.load(Ordering::Relaxed) {
+            return alpha; // aborted: scores are bogus, keep them out of the TT
+        }
         let bound = if alpha >= beta {
             Bound::Lower
         } else if alpha > orig_alpha {

@@ -51,7 +51,7 @@ pub fn run() {
                 finish(&stop, &mut worker);
                 match tokens.get(2).copied() {
                     // setoption name Hash value N
-                    Some("Hash") => {
+                    Some(n) if n.eq_ignore_ascii_case("Hash") => {
                         if let Some(Ok(mb)) = tokens.get(4).map(|v| v.parse::<usize>()) {
                             tt.lock().unwrap().resize(mb.min(4096));
                         }
