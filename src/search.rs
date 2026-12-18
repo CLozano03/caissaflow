@@ -27,6 +27,9 @@ struct Searcher<'a> {
     deadline: Option<Instant>,
     max_nodes: Option<u64>,
     nodes: u64,
+    killers: [[Move; 2]; MAX_PLY as usize + 1],
+    /// Quiet-move cutoff scores by [from][to]; fresh for every search.
+    history: Vec<i32>,
 }
 
 /// Searches `pos` and returns the best move and its score (centipawns, side to
@@ -52,6 +55,8 @@ pub fn search_with(
         deadline: limits.deadline,
         max_nodes: limits.nodes,
         nodes: 0,
+        killers: [[Move::NONE; 2]; MAX_PLY as usize + 1],
+        history: vec![0; 64 * 64],
     };
     let start = Instant::now();
     let mut best: (Vec<Move>, i32) = (Vec::new(), 0);
@@ -121,7 +126,46 @@ fn captured_value(pos: &Position, m: Move) -> i32 {
     }
 }
 
+fn is_capture(pos: &Position, m: Move) -> bool {
+    captured_value(pos, m) > 0
+}
+
 impl Searcher<'_> {
+    /// Higher searches first: TT move, captures (MVV-LVA), killers, history.
+    fn order_score(
+        &self,
+        pos: &Position,
+        m: Move,
+        tt_move: Option<Move>,
+        killers: &[Move; 2],
+    ) -> i32 {
+        if Some(m) == tt_move {
+            return 1 << 30;
+        }
+        let victim = captured_value(pos, m);
+        if victim > 0 {
+            let attacker = pos.piece_on(m.from()).map_or(0, |p| p.kind.idx() as i32);
+            return (1 << 24) + victim * 16 - attacker;
+        }
+        if m == killers[0] {
+            return 1 << 23;
+        }
+        if m == killers[1] {
+            return (1 << 23) - 1;
+        }
+        self.history[m.from().idx() * 64 + m.to().idx()]
+    }
+
+    fn reward_quiet(&mut self, m: Move, ply: u32, depth: u32) {
+        let k = &mut self.killers[ply as usize];
+        if k[0] != m {
+            k[1] = k[0];
+            k[0] = m;
+        }
+        let h = &mut self.history[m.from().idx() * 64 + m.to().idx()];
+        *h = (*h + (depth * depth) as i32).min(1 << 22);
+    }
+
     fn should_stop(&mut self) -> bool {
         self.nodes += 1;
         let out_of_time =
@@ -181,8 +225,8 @@ impl Searcher<'_> {
                 0
             };
         }
-        // ponytail: MVV ordering only; killers/history can come later.
-        moves.sort_by_key(|&m| (Some(m) != first, -captured_value(pos, m)));
+        let killers = self.killers[ply as usize];
+        moves.sort_by_cached_key(|&m| -self.order_score(pos, m, first, &killers));
         let orig_alpha = alpha;
         let mut best_move = Move::NONE;
 
@@ -201,6 +245,9 @@ impl Searcher<'_> {
                 pv.push(m);
                 pv.extend_from_slice(&child);
                 if alpha >= beta {
+                    if !is_capture(pos, m) {
+                        self.reward_quiet(m, ply, depth);
+                    }
                     break;
                 }
             }
@@ -246,7 +293,7 @@ impl Searcher<'_> {
         if in_check && moves.is_empty() {
             return -MATE + ply as i32;
         }
-        moves.sort_by_key(|&m| -captured_value(pos, m));
+        moves.sort_by_cached_key(|&m| -self.order_score(pos, m, None, &[Move::NONE; 2]));
 
         for m in moves {
             pos.do_move(m);
